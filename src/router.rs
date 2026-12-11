@@ -23,7 +23,7 @@ use crate::handler;
 ///   `/v1/responses`、`/anthropic/v1/messages`、`/anthropic/messages`，经
 ///   [`limit_inference_requests`] 限流与 [`reject_tool_runtime_recursion`] 递归防护；
 /// - 上述全部路由再经 [`crate::api_auth::require_api_key`] 鉴权（最外层，
-///   `[api_keys]` 未配置时放行）。
+///   `[api_keys]` 未配置或为空时拒绝全部请求）。
 /// - `state`: 应用共享状态（并发限流器自其中获取）。
 ///
 /// 返回以 `Arc<AppState>` 为状态的 `Router`，由 `main` 再合并管理后台与静态资源路由。
@@ -101,6 +101,10 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::sync::RwLock;
+
+    /// 集成测试默认启用的 API Key：`make_state` 构造的状态均配置该 key，
+    /// 走 HTTP 的测试请求需携带同值凭据。
+    const TEST_API_KEY: &str = "sk-router-test-0123456789";
 
     async fn spawn_http_server(app: Router) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -181,7 +185,9 @@ mod tests {
                 max_history_messages: 20,
                 simulated_stream_chunk_chars: 80,
             }),
-            api_keys: None,
+            api_keys: Some(ApiKeysConfig {
+                keys: vec![TEST_API_KEY.to_string()],
+            }),
         };
 
         let ouyi_client = match platform {
@@ -412,6 +418,7 @@ mod tests {
     async fn get_json(client: &reqwest::Client, base_url: &str, path: &str) -> (u16, Value) {
         let resp = client
             .get(format!("{base_url}{path}"))
+            .bearer_auth(TEST_API_KEY)
             .send()
             .await
             .unwrap();
@@ -429,6 +436,7 @@ mod tests {
     ) -> (u16, Value) {
         let resp = client
             .post(format!("{base_url}{path}"))
+            .bearer_auth(TEST_API_KEY)
             .json(&body)
             .send()
             .await
@@ -463,6 +471,7 @@ mod tests {
         ] {
             let response = client
                 .post(format!("{base_url}{path}"))
+                .bearer_auth(TEST_API_KEY)
                 .send()
                 .await
                 .unwrap();
@@ -489,6 +498,7 @@ mod tests {
         for path in ["/v1/models", "/openai/v1/models", "/anthropic/v1/models"] {
             let response = client
                 .get(format!("{base_url}{path}"))
+                .bearer_auth(TEST_API_KEY)
                 .send()
                 .await
                 .unwrap();
@@ -515,6 +525,7 @@ mod tests {
         ] {
             let response = client
                 .post(format!("{base_url}{path}"))
+                .bearer_auth(TEST_API_KEY)
                 .header(crate::tool_runtime::provider::TOOL_RUNTIME_HOP_HEADER, "1")
                 .json(&body)
                 .send()
@@ -606,6 +617,7 @@ mod tests {
         stream_body["stream"] = json!(true);
         let resp = client
             .post(format!("{base_url}/openai/v1/responses"))
+            .bearer_auth(TEST_API_KEY)
             .json(&stream_body)
             .send()
             .await
@@ -744,13 +756,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn inference_open_when_api_keys_not_configured() {
+    async fn inference_blocked_when_api_keys_not_configured() {
         let state = make_state(
             OuyiPlatform::Ouyi8,
             "http://127.0.0.1:1".to_string(),
             String::new(),
         );
-        let base_url = spawn_protocol_app(state).await;
+        state.config.write().await.api_keys = None;
+        let base_url = spawn_protocol_app(state.clone()).await;
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
 
         for headers in [None, Some(("authorization", "Bearer sk-anything-goes"))] {
@@ -759,8 +772,19 @@ mod tests {
                 req = req.header(name, value);
             }
             let response = req.send().await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+            let body: Value = response.json().await.unwrap();
+            assert_eq!(body["error"]["code"], "invalid_api_key");
         }
+
+        state.config.write().await.api_keys = Some(ApiKeysConfig { keys: vec![] });
+        let response = client
+            .get(format!("{base_url}/v1/models"))
+            .bearer_auth(TEST_API_KEY)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

@@ -8,8 +8,8 @@ OUT_DIR="$(dirname "$0")/out"
 mkdir -p "$OUT_DIR"
 
 API_KEY="${API_KEY:-sk-smoke-test-placeholder}"
-# 注：API_KEY 字段反代不直接用（它走的是 jwt 池）；
-# 这里只是为了模仿 OpenAI 协议的 Authorization 头，让客户端兼容层不报 401 解析错误。
+# 注：推理接口要求携带 [api_keys] 白名单中的 key（Authorization: Bearer）；
+# 请通过环境变量提供真实 key，否则除鉴权封锁断言外的步骤都会得到 401。
 
 # ----------- 颜色 -----------
 GREEN='\033[0;32m'
@@ -164,16 +164,16 @@ JSON
   ok "STEP 5 完成"
 }
 
-# ----------- STEP 鉴权：未启用时无凭据应放行 -----------
+# ----------- STEP 鉴权：未配置 key 时无凭据应被拒 -----------
 step_auth_open() {
-  section "STEP 鉴权: 未配置 [api_keys] 时无凭据访问 ${BASE_URL}/v1/models，期望 200"
+  section "STEP 鉴权: 未配置 [api_keys] 时无凭据访问 ${BASE_URL}/v1/models，期望 401"
   local code
   code=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/v1/models")
-  echo "状态码: ${code}"
-  if [ "$code" = "200" ]; then
-    ok "鉴权未启用，无凭据放行"
+  echo "状态码: $code"
+  if [ "$code" = "401" ]; then
+    ok "未配置 key，推理接口封锁生效"
   else
-    fail "期望 200，实际 ${code}（若已配置 [api_keys]，启用场景请经管理端热更新后人工复验）"
+    fail "期望 401，实际 ${code}（若已配置 [api_keys]，请改用带 key 的请求验证）"
   fi
 }
 

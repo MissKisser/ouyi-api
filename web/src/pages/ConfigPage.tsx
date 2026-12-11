@@ -262,7 +262,7 @@ export function ConfigPage() {
     }
   };
 
-  /** 清空全部 API key 并关闭接口鉴权：经确认后提交空 key 列表并回读刷新配置。 */
+  /** 清空全部 API key（推理接口将拒绝所有请求）：经确认后提交空 key 列表并回读刷新配置。 */
   const handleClearApiKeys = async () => {
     if (!window.confirm(t('config.apiKeys.clearConfirm'))) return;
     setSavingApiKeys(true);

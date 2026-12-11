@@ -115,9 +115,13 @@ async fn main() -> Result<(), AppError> {
             tracing::info!("api_keys=ENABLED ({} key(s))", section.keys.len());
         }
         Some(_) => {
-            tracing::warn!("api_keys 段存在但 keys 为空，按未启用处理");
+            tracing::warn!(
+                "api_keys 段存在但 keys 为空，推理接口已封锁（全部请求将被拒绝），请经管理端或配置文件添加 key"
+            );
         }
-        None => tracing::info!("api_keys=DISABLED"),
+        None => tracing::warn!(
+            "api_keys 未配置，推理接口已封锁（全部请求将被拒绝），请配置 [api_keys] 后重启"
+        ),
     }
 
     if config.ouyi.jwt_token.is_empty() {

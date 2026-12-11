@@ -2,7 +2,8 @@
 //! [`require_api_key`] 作为推理与模型列表路由的最外层中间件：`[api_keys]`
 //! 配置了非空 key 列表时，请求必须携带命中白名单的 API Key
 //! （`Authorization: Bearer` 或 `x-api-key`）或有效的管理端 JWT；
-//! 否则按路径协议族返回 401 错误信封。未配置时全部放行。
+//! 否则按路径协议族返回 401 错误信封。`[api_keys]` 未配置或为空时，
+//! 推理接口对全部调用方关闭，一律返回 401。
 
 /// API Key 的最小长度；更短的 key 在管理端保存时被整体拒绝。
 pub const MIN_KEY_LEN: usize = 16;
@@ -46,45 +47,39 @@ pub(crate) fn extract_credential(req: &Request) -> Option<String> {
         .map(str::to_string)
 }
 
-/// 判断 `[api_keys]` 鉴权当前是否启用：配置了非空 key 列表。
-async fn auth_enabled(state: &Arc<AppState>) -> bool {
-    state
-        .config
-        .read()
-        .await
-        .api_keys
-        .as_ref()
-        .is_some_and(|section| !section.keys.is_empty())
-}
-
 /// 判断请求凭据是否通过鉴权：命中任一已配置 API Key，或为有效管理端 JWT。
 /// `credential` 为调用方在发起异步校验前从请求头同步提取的凭据；
-/// 鉴权未启用时直接放行。
+/// `[api_keys]` 未配置或为空时推理接口处于封锁状态，一律拒绝。
 async fn is_authorized(state: &Arc<AppState>, credential: Option<&str>) -> bool {
-    if !auth_enabled(state).await {
+    let (enabled, key_hit) = {
+        let config = state.config.read().await;
+        let section = config
+            .api_keys
+            .as_ref()
+            .filter(|section| !section.keys.is_empty());
+        (
+            section.is_some(),
+            credential
+                .zip(section)
+                .map(|(credential, section)| {
+                    section
+                        .keys
+                        .iter()
+                        .any(|key| constant_time_eq(key, credential))
+                })
+                .unwrap_or(false),
+        )
+    };
+    if !enabled {
+        return false;
+    }
+    if key_hit {
         return true;
     }
 
     let Some(credential) = credential else {
         return false;
     };
-
-    let key_hit = {
-        let config = state.config.read().await;
-        config
-            .api_keys
-            .as_ref()
-            .map(|section| {
-                section
-                    .keys
-                    .iter()
-                    .any(|key| constant_time_eq(key, credential))
-            })
-            .unwrap_or(false)
-    };
-    if key_hit {
-        return true;
-    }
 
     let store = state.admin_store.read().await;
     crate::admin::auth::verify_jwt(&store, credential)

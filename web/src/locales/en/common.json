@@ -111,18 +111,18 @@
     },
     "apiKeys": {
       "title": "API Key Authentication",
-      "desc": "Once at least one key is configured, inference and model-list endpoints require an Authorization: Bearer <key> or x-api-key header. Removing all keys disables authentication. Submitting a non-empty list replaces all existing keys; include both old and new keys when rotating.",
+      "desc": "Once at least one key is configured, inference and model-list endpoints require an Authorization: Bearer <key> or x-api-key header. When no key is configured (or all are removed), inference endpoints reject every request. Submitting a non-empty list replaces all existing keys; include both old and new keys when rotating.",
       "current": "{{count}} key(s) configured (auth {{state}})",
       "enabled": "enabled",
-      "disabled": "disabled",
+      "disabled": "disabled (endpoints locked)",
       "placeholder": "Full replacement: one key per line; submitting overwrites all existing keys (include old keys you want to keep); empty submission keeps them unchanged",
       "save": "Save auth settings",
       "saving": "Saving…",
       "saved": "Auth settings saved",
       "noChange": "No new key entered; existing configuration unchanged",
-      "clear": "Clear all keys and disable authentication",
-      "clearConfirm": "Clear all API keys and disable endpoint authentication?",
-      "cleared": "All keys cleared; authentication disabled",
+      "clear": "Clear all keys (inference endpoints will reject all requests)",
+      "clearConfirm": "Clear all API keys? Inference endpoints will then reject all requests",
+      "cleared": "All keys cleared; inference endpoints locked",
       "tooShort": "A key is shorter than 16 characters"
     },
     "admin": {
